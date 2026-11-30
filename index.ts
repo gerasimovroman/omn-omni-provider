@@ -235,5 +235,91 @@ export default async function registerOmniRoute(pi: OmpContext): Promise<void> {
     authHeader: true,
     models: initialModels,
     fetchDynamicModels: fetchModels,
+    usage: {
+      id: 'omniroute',
+      cacheVersion: 'omniroute-ext-1',
+      async fetchUsage(params: unknown, ctx: { fetch: typeof fetch }) {
+        return fetchUsageReport(baseUrl, params, ctx);
+      },
+    },
   });
+}
+
+interface UsageCredential {
+  apiKey?: string;
+}
+
+interface UsageQuota {
+  used?: number;
+  total?: number;
+  remaining?: number;
+  remainingPercentage?: number;
+  resetAt?: string | null;
+  unlimited?: boolean;
+}
+
+interface UsageProviderInfo {
+  provider?: string;
+  connectionId?: string;
+  quotas?: Record<string, UsageQuota>;
+}
+
+interface UsageResponse {
+  allowed?: boolean;
+  provider?: UsageProviderInfo;
+  providers?: UsageProviderInfo[];
+}
+
+async function fetchUsageReport(
+  baseUrl: string,
+  params: unknown,
+  { fetch }: { fetch: typeof fetch },
+): Promise<unknown> {
+  const credential = (params as { credential?: UsageCredential } | undefined)?.credential;
+  const apiKey = credential?.apiKey ?? readApiKey(keyPath, process.env);
+  const doFetch = wrapFetchForExtraCa(fetch);
+
+  const res = await doFetch(`${baseUrl.replace(/\/v1$/, '')}/api/usage/om-usage?format=json`, {
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      Accept: 'application/json',
+    },
+    signal: AbortSignal.timeout(15000),
+  });
+
+  if (!res.ok) return null;
+  const data = (await res.json()) as UsageResponse;
+  const providers = data.providers?.length ? data.providers : data.provider ? [data.provider] : [];
+
+  const limits = providers.flatMap((p: UsageProviderInfo) =>
+    Object.entries(p.quotas ?? {}).map(([name, quota]) => {
+      const remainingPct = quota.unlimited
+        ? 100
+        : Math.max(0, Math.min(100, quota.remainingPercentage ?? 100));
+      const upstreamName = p.provider ?? 'omniroute';
+      return {
+        id: `${upstreamName}/${name}`,
+        label: `${upstreamName} · ${name}`,
+        scope: { provider: 'omniroute' },
+        amount: quota.unlimited
+          ? { used: 0, remaining: 1, remainingFraction: 1, unit: 'unknown' }
+          : {
+              used: quota.used ?? 0,
+              limit: quota.total,
+              remaining: quota.remaining,
+              remainingFraction: quota.total ? (quota.remaining ?? 0) / quota.total : undefined,
+              unit: 'requests',
+            },
+        status: remainingPct < 20 ? 'exhausted' : remainingPct <= 50 ? 'warning' : 'ok',
+        window: quota.resetAt ? { resetsAt: Date.parse(quota.resetAt) } : undefined,
+      };
+    }),
+  );
+
+  return {
+    provider: 'omniroute',
+    fetchedAt: Date.now(),
+    limits,
+    notes: data.allowed === false ? ['OmniRoute reports access restricted'] : undefined,
+  };
 }
