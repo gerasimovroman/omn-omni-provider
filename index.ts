@@ -313,7 +313,7 @@ async function fetchUsageReport(
               remainingFraction: quota.total ? (quota.remaining ?? 0) / quota.total : undefined,
               unit: 'requests',
             },
-        status: remainingPct < 20 ? 'exhausted' : remainingPct <= 50 ? 'warning' : 'ok',
+        status: remainingPct <= 0 ? 'exhausted' : remainingPct <= 10 ? 'warning' : 'ok',
         window: {
           id: windowId,
           durationMs: quota.windowSeconds ? quota.windowSeconds * 1000 : undefined,
