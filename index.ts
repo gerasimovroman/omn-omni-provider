@@ -237,9 +237,9 @@ export default async function registerOmniRoute(pi: OmpContext): Promise<void> {
     fetchDynamicModels: fetchModels,
     usage: {
       id: 'omniroute',
-      cacheVersion: 'omniroute-ext-1',
+      cacheVersion: 'omniroute-ext-2',
       async fetchUsage(params: unknown, ctx: { fetch: typeof fetch }) {
-        return fetchUsageReport(baseUrl, params, ctx);
+        return fetchUsageReport(baseUrl, keyPath, params, ctx);
       },
     },
   });
@@ -256,6 +256,7 @@ interface UsageQuota {
   remainingPercentage?: number;
   resetAt?: string | null;
   unlimited?: boolean;
+  windowSeconds?: number;
 }
 
 interface UsageProviderInfo {
@@ -272,6 +273,7 @@ interface UsageResponse {
 
 async function fetchUsageReport(
   baseUrl: string,
+  keyPath: string,
   params: unknown,
   { fetch }: { fetch: typeof fetch },
 ): Promise<unknown> {
@@ -297,6 +299,7 @@ async function fetchUsageReport(
         ? 100
         : Math.max(0, Math.min(100, quota.remainingPercentage ?? 100));
       const upstreamName = p.provider ?? 'omniroute';
+      const windowId = name.split('/').pop() ?? name;
       return {
         id: `${upstreamName}/${name}`,
         label: `${upstreamName} · ${name}`,
@@ -311,7 +314,11 @@ async function fetchUsageReport(
               unit: 'requests',
             },
         status: remainingPct < 20 ? 'exhausted' : remainingPct <= 50 ? 'warning' : 'ok',
-        window: quota.resetAt ? { resetsAt: Date.parse(quota.resetAt) } : undefined,
+        window: {
+          id: windowId,
+          durationMs: quota.windowSeconds ? quota.windowSeconds * 1000 : undefined,
+          resetsAt: quota.resetAt ? Date.parse(quota.resetAt) : undefined,
+        },
       };
     }),
   );
