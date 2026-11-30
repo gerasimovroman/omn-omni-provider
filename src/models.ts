@@ -26,7 +26,7 @@ export function createAllowedFilter(exclusions: Exclusions) {
   const excludedModelFamilies = exclusions.modelFamilies;
 
   return function isModelAllowed(id: unknown): id is string {
-    if (typeof id !== 'string' || !/^(codex|agy)\//.test(id)) {
+    if (typeof id !== 'string' || !/^(codex|agy|zai)\//.test(id)) {
       return false;
     }
     const name = id.slice(id.indexOf('/') + 1);
